@@ -49,17 +49,78 @@ static void usage(const char *prog)
 }
 
 /*
- * TODO: Simulate one data access at addr.
- * Extract the set index and tag, then update the cache state and counters
- * for a hit, a miss, or a miss with an LRU eviction. An eviction also counts
- * as a miss. Handle s == 0 and s + b == 64 without shifting by 64 bits.
- * If verbose is set, append " hit", " miss", or " miss eviction" without
- * a newline. replay() prints the trace entry and the trailing newline.
+ * access_cache - simulate one data access at addr.
+ *
+ * The address is split as  [ tag | set index | block offset ]:
+ *   block offset : low b bits
+ *   set index    : the next s bits
+ *   tag          : the remaining high bits
+ * A line is a hit when its valid bit is set and its tag matches.  LRU is
+ * kept with a monotonically increasing tick: the line with the smallest
+ * last_used is the least recently used one.
  */
 static void access_cache(uint64_t addr)
 {
-    (void)addr;
-    (void)tick;
+    const uint64_t set_mask = (s == 0) ? 0 : ((((uint64_t)1) << s) - 1);
+    const int tag_shift = b + s;
+    size_t set;
+    uint64_t tag;
+    line_t *lines;
+    int i, victim;
+    uint64_t oldest;
+
+    /*
+     * b == 64 is possible when s == 0: the whole 64-bit address is the block
+     * offset, so every access lands in set 0 with an empty tag.  Likewise
+     * b + s can reach 64, in which case there are no tag bits left.
+     */
+    if (b >= 64) {
+        set = 0;
+        tag = 0;
+    } else {
+        set = (size_t)((addr >> b) & set_mask);
+        tag = (tag_shift >= 64) ? 0 : (addr >> tag_shift);
+    }
+
+    lines = &cache[(size_t)set * (size_t)E];
+
+    tick++;
+    for (i = 0; i < E; i++) {
+        if (lines[i].valid && lines[i].tag == tag) {
+            lines[i].last_used = tick;
+            hits++;
+            if (verbose)
+                printf(" hit");
+            return;
+        }
+    }
+
+    misses++;
+    victim = -1;
+    for (i = 0; i < E; i++) {
+        if (!lines[i].valid) {
+            victim = i;
+            break;
+        }
+    }
+    if (victim < 0) {
+        oldest = UINT64_MAX;
+        for (i = 0; i < E; i++) {
+            if (lines[i].last_used < oldest) {
+                oldest = lines[i].last_used;
+                victim = i;
+            }
+        }
+        evictions++;
+        if (verbose)
+            printf(" miss eviction");
+    } else if (verbose) {
+        printf(" miss");
+    }
+
+    lines[victim].valid = 1;
+    lines[victim].tag = tag;
+    lines[victim].last_used = tick;
 }
 
 /* replay - run every data access in the trace through the cache */

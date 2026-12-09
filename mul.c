@@ -18,10 +18,59 @@ int is_mul(int M, int N, int A[N][M], int B[M][N], int C[N][N]);
  *     description string "Multiply submission", as the driver searches
  *     for that string to identify the multiply function to be graded.
  *     C starts out holding garbage, so every element of C must be written.
+ *
+ * One line of the 1KB cache holds 8 ints, so the matrices are processed in
+ * 8x8 tiles.  For a fixed tile of C, one row of C is accumulated in eight
+ * registers while walking over the whole k range: A[i][k] is one register
+ * read and B[k][j..j+7] is exactly one cache line.  After the k loop the
+ * row is written back, so the tile of C is read and written only once.
  */
 char mul_submit_desc[] = "Multiply submission";
 void mul_submit(int M, int N, int A[N][M], int B[M][N], int C[N][N])
 {
+    int i, j, k, ii, kk;
+    int c0, c1, c2, c3, c4, c5, c6, c7;
+    int a;
+
+    for (i = 0; i < N; i += 8) {
+        for (k = 0; k < M; k += 8) {
+            for (j = 0; j < N; j += 8) {
+                for (ii = 0; ii < 8 && i + ii < N; ii++) {
+                    if (k == 0)
+                        c0 = c1 = c2 = c3 = c4 = c5 = c6 = c7 = 0;
+                    else {
+                        c0 = C[i + ii][j + 0];
+                        c1 = C[i + ii][j + 1];
+                        c2 = C[i + ii][j + 2];
+                        c3 = C[i + ii][j + 3];
+                        c4 = C[i + ii][j + 4];
+                        c5 = C[i + ii][j + 5];
+                        c6 = C[i + ii][j + 6];
+                        c7 = C[i + ii][j + 7];
+                    }
+                    for (kk = 0; kk < 8 && k + kk < M; kk++) {
+                        a = A[i + ii][k + kk];
+                        c0 += a * B[k + kk][j + 0];
+                        c1 += a * B[k + kk][j + 1];
+                        c2 += a * B[k + kk][j + 2];
+                        c3 += a * B[k + kk][j + 3];
+                        c4 += a * B[k + kk][j + 4];
+                        c5 += a * B[k + kk][j + 5];
+                        c6 += a * B[k + kk][j + 6];
+                        c7 += a * B[k + kk][j + 7];
+                    }
+                    C[i + ii][j + 0] = c0;
+                    C[i + ii][j + 1] = c1;
+                    C[i + ii][j + 2] = c2;
+                    C[i + ii][j + 3] = c3;
+                    C[i + ii][j + 4] = c4;
+                    C[i + ii][j + 5] = c5;
+                    C[i + ii][j + 6] = c6;
+                    C[i + ii][j + 7] = c7;
+                }
+            }
+        }
+    }
 }
 
 /*
@@ -58,9 +107,9 @@ void registerFunctions()
 }
 
 /*
- * is_mul - This helper function checks if C is the product of A and B.
- *     You can check the correctness of your multiply by calling it
- *     before returning from the multiply function.
+ * is_mul - This function checks if C is the product of A and B.
+ *     You can check the correctness of your multiply by calling
+ *     it before returning from the multiply function.
  */
 int is_mul(int M, int N, int A[N][M], int B[M][N], int C[N][N])
 {
